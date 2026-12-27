@@ -1,131 +1,196 @@
 /**
- * 智能任务管理系统 - 后端服务
- * Node.js + Express + Supabase (@supabase/supabase-js)
+ * 智能任务管理系统 —— 后端服务
+ * Node.js + Express 提供 API，Supabase 存数据
+ *
+ * 两种运行模式：
+ * 1) 云端模式：配置了环境变量 SUPABASE_URL / SUPABASE_ANON_KEY → 数据存进 Supabase 表 tasks
+ * 2) 本地演示模式：没配置密钥 → 数据暂存在 data/tasks.json，方便先跑通页面
+ *    填好密钥后无需改一行代码，重启即切换到云端数据库
  */
-const path = require('path');
+
 const express = require('express');
-const { createClient } = require('@supabase/supabase-js');
+const path = require('path');
+const fs = require('fs');
 
-// 加载 .env（Node 18+ 用内置能力，无需 dotenv 依赖）
+// 本地开发时读取 .env 文件里的密钥（Vercel 上由平台环境变量提供，无需 .env）
 try {
-  if (typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(path.join(__dirname, '.env'));
-  }
+  require('dotenv').config();
 } catch (e) {
-  console.warn('[warn] 读取 .env 失败，将使用系统环境变量:', e.message);
+  /* 未安装 dotenv 时忽略，直接读系统环境变量 */
 }
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
-const PORT = Number(process.env.PORT || 3000);
-
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-  console.error('[fatal] 缺少 SUPABASE_URL 或 SUPABASE_ANON_KEY，请检查 .env 文件');
-  process.exit(1);
-}
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
-const PRIORITIES = ['高', '中', '低'];
-const TABLE = 'tasks';
+const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
 
-/** 统一错误响应 */
-function fail(res, status, message, detail) {
-  return res.status(status).json({ ok: false, error: message, detail: detail || null });
+// 首页：返回同目录下的 index.html
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+
+/* ---------------- 数据库连接 ---------------- */
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || '').trim();
+const TABLE = 'tasks';
+
+const useSupabase = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+const supabase = useSupabase ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+/* ---------------- 本地兜底存储 ---------------- */
+const DATA_DIR = path.join(__dirname, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'tasks.json');
+
+function readLocal() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } catch (e) {
+    return [];
+  }
 }
 
-// ---------- 1. 查询任务列表（支持优先级筛选，按创建时间倒序） ----------
+function writeLocal(tasks) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(tasks, null, 2), 'utf8');
+}
+
+/* ---------------- 工具函数 ---------------- */
+const PRIORITIES = ['high', 'medium', 'low'];
+
+function normalizePriority(p) {
+  const v = String(p || '').toLowerCase();
+  return PRIORITIES.includes(v) ? v : 'medium';
+}
+
+function newId() {
+  return (globalThis.crypto && globalThis.crypto.randomUUID)
+    ? globalThis.crypto.randomUUID()
+    : 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ---------------- 接口：健康检查 ---------------- */
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, mode: useSupabase ? 'supabase' : 'local' });
+});
+
+/* ---------------- 接口：任务列表（支持按优先级 / 完成状态筛选） ---------------- */
 app.get('/api/tasks', async (req, res) => {
-  const priority = (req.query.priority || 'all').toString();
+  try {
+    const priority = String(req.query.priority || 'all');
+    const status = String(req.query.status || 'all');
 
-  let query = supabase
-    .from(TABLE)
-    .select('id, title, priority, completed, created_at')
-    .order('created_at', { ascending: false });
+    let tasks;
+    if (useSupabase) {
+      const { data, error } = await supabase
+        .from(TABLE)
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      tasks = data || [];
+    } else {
+      tasks = readLocal().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    }
 
-  if (PRIORITIES.includes(priority)) {
-    query = query.eq('priority', priority);
-  } else if (priority !== 'all') {
-    return fail(res, 400, '无效的优先级筛选参数，只能是 all / 高 / 中 / 低');
+    if (PRIORITIES.includes(priority)) tasks = tasks.filter(t => t.priority === priority);
+    if (status === 'active') tasks = tasks.filter(t => !t.completed);
+    if (status === 'done') tasks = tasks.filter(t => t.completed);
+
+    res.json({ ok: true, tasks });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
   }
-
-  const { data, error } = await query;
-  if (error) return fail(res, 502, '查询任务失败', error.message);
-  return res.json({ ok: true, data: data || [] });
 });
 
-// ---------- 2. 新增任务 ----------
+/* ---------------- 接口：新增任务 ---------------- */
 app.post('/api/tasks', async (req, res) => {
-  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-  const priority = (req.body?.priority || '中').toString();
+  try {
+    const title = String(req.body.title || '').trim();
+    const priority = normalizePriority(req.body.priority);
+    if (!title) return res.status(400).json({ ok: false, error: '任务内容不能为空' });
+    if (title.length > 200) return res.status(400).json({ ok: false, error: '任务内容不能超过 200 个字' });
 
-  if (!title) return fail(res, 400, '任务标题不能为空');
-  if (title.length > 200) return fail(res, 400, '任务标题不能超过 200 个字符');
-  if (!PRIORITIES.includes(priority)) {
-    return fail(res, 400, '优先级必须是 高 / 中 / 低');
+    if (useSupabase) {
+      const { data, error } = await supabase
+        .from(TABLE)
+        .insert([{ title, priority, completed: false }])
+        .select()
+        .single();
+      if (error) throw error;
+      return res.status(201).json({ ok: true, task: data });
+    }
+
+    const task = {
+      id: newId(),
+      title,
+      priority,
+      completed: false,
+      created_at: new Date().toISOString()
+    };
+    const tasks = readLocal();
+    tasks.push(task);
+    writeLocal(tasks);
+    res.status(201).json({ ok: true, task });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
   }
-
-  const { data, error } = await supabase
-    .from(TABLE)
-    .insert({ title, priority, completed: false })
-    .select('id, title, priority, completed, created_at')
-    .single();
-
-  if (error) return fail(res, 502, '新增任务失败', error.message);
-  return res.status(201).json({ ok: true, data });
 });
 
-// ---------- 3. 切换完成状态 ----------
-app.patch('/api/tasks/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) return fail(res, 400, '任务 ID 不合法');
+/* ---------------- 接口：切换完成状态 ---------------- */
+app.patch('/api/tasks/:id/toggle', async (req, res) => {
+  try {
+    const { id } = req.params;
 
-  if (typeof req.body?.completed !== 'boolean') {
-    return fail(res, 400, 'completed 必须是布尔值');
+    if (useSupabase) {
+      const { data: current, error: readErr } = await supabase
+        .from(TABLE).select('completed').eq('id', id).single();
+      if (readErr) throw readErr;
+
+      const { data, error } = await supabase
+        .from(TABLE)
+        .update({ completed: !current.completed })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw error;
+      return res.json({ ok: true, task: data });
+    }
+
+    const tasks = readLocal();
+    const task = tasks.find(t => t.id === id);
+    if (!task) return res.status(404).json({ ok: false, error: '任务不存在' });
+    task.completed = !task.completed;
+    writeLocal(tasks);
+    res.json({ ok: true, task });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
   }
-
-  const { data, error } = await supabase
-    .from(TABLE)
-    .update({ completed: req.body.completed })
-    .eq('id', id)
-    .select('id, title, priority, completed, created_at')
-    .maybeSingle();
-
-  if (error) return fail(res, 502, '更新任务状态失败', error.message);
-  if (!data) return fail(res, 404, '任务不存在');
-  return res.json({ ok: true, data });
 });
 
-// ---------- 4. 删除任务 ----------
+/* ---------------- 接口：删除任务 ---------------- */
 app.delete('/api/tasks/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) return fail(res, 400, '任务 ID 不合法');
+  try {
+    const { id } = req.params;
 
-  const { data, error } = await supabase
-    .from(TABLE)
-    .delete()
-    .eq('id', id)
-    .select('id');
+    if (useSupabase) {
+      const { error } = await supabase.from(TABLE).delete().eq('id', id);
+      if (error) throw error;
+      return res.json({ ok: true });
+    }
 
-  if (error) return fail(res, 502, '删除任务失败', error.message);
-  if (!data || data.length === 0) return fail(res, 404, '任务不存在或已被删除');
-  return res.json({ ok: true, data: { id } });
+    const tasks = readLocal();
+    const left = tasks.filter(t => t.id !== id);
+    writeLocal(left);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
+  }
 });
 
-// 健康检查：确认 Supabase 连通与表结构可用
-app.get('/api/health', async (_req, res) => {
-  const { error } = await supabase.from(TABLE).select('id', { count: 'exact', head: true });
-  if (error) return fail(res, 502, 'Supabase 连接失败', error.message);
-  return res.json({ ok: true, data: { supabase: 'connected', table: TABLE } });
-});
+/* ---------------- 启动 ---------------- */
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => {
+    console.log(`✅ 任务管理系统已启动：http://localhost:${PORT}`);
+    console.log(`📦 数据存储：${useSupabase ? 'Supabase 云端数据库' : '本地文件 data/tasks.json（未配置 Supabase 密钥）'}`);
+  });
+}
 
-app.listen(PORT, () => {
-  console.log(`任务管理系统已启动: http://localhost:${PORT}`);
-  console.log(`Supabase: ${SUPABASE_URL}`);
-});
+module.exports = app;

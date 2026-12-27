@@ -6,7 +6,7 @@ Node.js + Express 提供 API，Supabase 存数据，浏览器页面操作，可�
 
 - **Supabase 已建好**：项目 `task-manager`（ap-southeast-1 / Singapore），表 `public.tasks` 已创建（`id uuid` / `title` / `priority` 高=high、中=medium、低=low / `completed` / `created_at`），并已开启 RLS 策略 `classroom_all_access`，publishable key 可匿名读写。
 - **本地已连通云端**：`.env` 里已填好 `SUPABASE_URL` 与 `SUPABASE_ANON_KEY`，`npm start` 后 `/api/health` 返回 `{"mode":"supabase"}`，增删改查直接落库（已实测）。
-- **还差最后一步**：把代码推 GitHub、在 Vercel 部署。本机当前网络访问 `github.com` 会被重置、`api.vercel.com` 请求超时，所以这一步需要一个能访问这两个站点的网络环境（手机热点 / 加速器 / 校园网）。
+- **已经上线（2026-12-27）**：代码已推送到 GitHub 仓库 `song2024-dfp/task-manager`，并已关联 Vercel 项目 `task-manager`，线上地址 https://task-manager-nu-taupe-86.vercel.app 。打开后右上角应显示「☁ 云端数据库已连接」，在网页里加一条任务，再刷新或换设备打开，任务还在 —— 说明数据真的存在 Supabase 里。
 
 
 ## 一、已实现的功能（对照练习二要求）

@@ -28,8 +28,14 @@ app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
 /* ---------------- 数据库连接 ---------------- */
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
-const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || '').trim();
+// 课堂项目：下面是本项目自己 Supabase 项目的地址与 publishable(anon) 密钥，
+// 作为默认值写死，保证部署到 Vercel 后即使没配环境变量也能连上云端；
+// 换自己的项目时，用环境变量 SUPABASE_URL / SUPABASE_ANON_KEY 覆盖即可。
+const DEFAULT_SUPABASE_URL = 'https://lmjkwzejmkfrzvddupxx.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_J4hmstjQUyvvNmQV07HUtA_11e1xQ2l';
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim();
+const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || DEFAULT_SUPABASE_ANON_KEY).trim();
 const TABLE = 'tasks';
 
 const useSupabase = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);

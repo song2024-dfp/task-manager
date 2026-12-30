@@ -2,11 +2,16 @@
 
 Node.js + Express 提供 API，Supabase 存数据，浏览器页面操作，可部署到 Vercel 实现多人共享的云端全栈应用。
 
+> 作者：**宋怡博** ｜ 学号 **260829110109** ｜ 2601 班 ｜ 低代码实践 · 练习二
+
 ## 零、已经做到哪一步了（2026-12-27）
 
 - **Supabase 已建好**：项目 `task-manager`（ap-southeast-1 / Singapore），表 `public.tasks` 已创建（`id uuid` / `title` / `priority` 高=high、中=medium、低=low / `completed` / `created_at`），并已开启 RLS 策略 `classroom_all_access`，publishable key 可匿名读写。
 - **本地已连通云端**：`.env` 里已填好 `SUPABASE_URL` 与 `SUPABASE_ANON_KEY`，`npm start` 后 `/api/health` 返回 `{"mode":"supabase"}`，增删改查直接落库（已实测）。
 - **已经上线（2026-12-27）**：代码已推送到 GitHub 仓库 `song2024-dfp/task-manager`，并已关联 Vercel 项目 `task-manager`，线上地址 https://task-manager-nu-taupe-86.vercel.app 。打开后右上角应显示「☁ 云端数据库已连接」，在网页里加一条任务，再刷新或换设备打开，任务还在 —— 说明数据真的存在 Supabase 里。
+- **自有域名已提交申请（2026-12-30）**：在 Vercel 项目里添加了域名 `songyibo02.rangzijigenghao.online`，Vercel 给出的绑定记录已在课程「DNS 数据控制台 → 项目2 · 2601班」中以「260829110109 宋怡博」提交；待域名记录生效后，该子域即为国内可直接访问的访问地址。
+  - CNAME：`songyibo02` → `2d3ce12d3f993d20.vercel-dns-017.com.`
+  - TXT：`_vercel` → `vc-domain-verify=songyibo02.rangzijigenghao.online,94a32b0bfb506b817300`
 
 
 ## 一、已实现的功能（对照练习二要求）
